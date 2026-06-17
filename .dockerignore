@@ -1,0 +1,6 @@
+web
+README.md
+*.md
+deploy.sh
+.git
+.gitignore

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ask Gemma</title>
+  <style>
+    body { font-family: system-ui, sans-serif; max-width: 640px; margin: 3rem auto; padding: 0 1rem; }
+    h1 { font-weight: 650; }
+    .row { display: flex; gap: .5rem; }
+    input { flex: 1; padding: .6rem .8rem; font-size: 1rem; border: 1px solid #ccc; border-radius: 8px; }
+    button { padding: .6rem 1.1rem; font-size: 1rem; border: 0; border-radius: 8px; background: #111; color: #fff; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    #out { white-space: pre-wrap; margin-top: 1.25rem; padding: 1rem; min-height: 3rem;
+           background: #f6f6f6; border-radius: 8px; line-height: 1.5; }
+  </style>
+</head>
+<body>
+  <h1>Ask Gemma 💎</h1>
+  <div class="row">
+    <input id="q" value="Write a haiku about serverless GPUs." />
+    <button id="send">Send</button>
+  </div>
+  <div id="out"></div>
+
+  <script>
+    // ── Edit these two lines ────────────────────────────────
+    const ENDPOINT = "https://SERVICE-URL/v1/chat/completions"; // your Cloud Run URL + /v1/chat/completions
+    const MODEL = "gemma4:e4b";                                 // must match the tag you baked
+    // ────────────────────────────────────────────────────────
+
+    const q = document.getElementById("q");
+    const out = document.getElementById("out");
+    const send = document.getElementById("send");
+
+    send.onclick = async () => {
+      send.disabled = true;
+      out.textContent = "";
+      try {
+        const res = await fetch(ENDPOINT, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            model: MODEL,
+            messages: [{ role: "user", content: q.value }],
+            stream: true,
+          }),
+        });
+        if (!res.ok) { out.textContent = `HTTP ${res.status}: ${await res.text()}`; return; }
+
+        // EventSource can't POST, so read the response stream and parse SSE ourselves.
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = "";
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split("\n");
+          buffer = lines.pop();                 // keep the trailing partial line
+          for (const line of lines) {
+            const t = line.trim();
+            if (!t.startsWith("data:")) continue;
+            const payload = t.slice(5).trim();
+            if (payload === "[DONE]") return;
+            try {
+              const delta = JSON.parse(payload).choices?.[0]?.delta?.content;
+              if (delta) out.textContent += delta;
+            } catch { /* ignore keep-alives / partial chunks */ }
+          }
+        }
+      } finally {
+        send.disabled = false;
+      }
+    };
+  </script>
+</body>
+</html>
